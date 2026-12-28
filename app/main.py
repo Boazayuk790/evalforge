@@ -1,0 +1,26 @@
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI
+
+from app.config import settings
+from app.db import Base, engine
+from app.routers import auth, evaluations, rubrics, tasks
+
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    if settings.auto_create_tables:  # Phase 2 replaces this with Alembic migrations
+        Base.metadata.create_all(engine)
+    yield
+
+
+app = FastAPI(title="EvalForge", version="0.1.0", lifespan=lifespan)
+app.include_router(auth.router)
+app.include_router(rubrics.router)
+app.include_router(tasks.router)
+app.include_router(evaluations.router)
+
+
+@app.get("/health")
+def health():
+    return {"status": "ok"}

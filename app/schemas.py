@@ -1,0 +1,101 @@
+from datetime import datetime
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field
+
+EMAIL = r"^[^@\s]+@[^@\s]+\.[^@\s]+$"
+
+
+class ORM(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+
+class RegisterIn(BaseModel):
+    org_name: str = Field(min_length=2, max_length=120)
+    email: str = Field(pattern=EMAIL, max_length=254)
+    password: str = Field(min_length=10, max_length=128)
+
+
+class LoginIn(BaseModel):
+    email: str = Field(max_length=254)
+    password: str = Field(max_length=128)
+
+
+class TokenOut(BaseModel):
+    access_token: str
+    token_type: str = "bearer"
+
+
+class UserCreate(BaseModel):
+    email: str = Field(pattern=EMAIL, max_length=254)
+    password: str = Field(min_length=10, max_length=128)
+    role: Literal["manager", "staff", "viewer"]
+
+
+class UserOut(ORM):
+    id: int
+    org_id: int
+    email: str
+    role: str
+
+
+class Criterion(BaseModel):
+    name: str = Field(min_length=1, max_length=80)
+    description: str = Field(default="", max_length=1000)
+    max_score: int = Field(ge=1, le=100)
+    weight: float = Field(default=1.0, gt=0, le=10)
+
+
+class RubricCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=120)
+    criteria: list[Criterion] = Field(min_length=1, max_length=30)
+
+
+class RubricOut(ORM):
+    id: int
+    name: str
+    criteria: list
+    created_at: datetime
+
+
+class TaskCreate(BaseModel):
+    title: str = Field(min_length=1, max_length=200)
+    prompt: str = Field(min_length=1, max_length=20000)
+    task_type: Literal["text", "code"] = "text"
+
+
+class TaskOut(ORM):
+    id: int
+    title: str
+    prompt: str
+    task_type: str
+    created_at: datetime
+
+
+class ResponseCreate(BaseModel):
+    author_type: Literal["human", "llm"]
+    author_label: str = Field(default="", max_length=120)
+    content: str = Field(min_length=1, max_length=50000)
+
+
+class ResponseOut(ORM):
+    id: int
+    task_id: int
+    author_type: str
+    author_label: str
+    content: str
+    created_at: datetime
+
+
+class EvaluationCreate(BaseModel):
+    response_id: int
+    rubric_id: int
+
+
+class EvaluationOut(ORM):
+    id: int
+    response_id: int
+    rubric_id: int
+    status: str
+    scores: dict | None
+    created_at: datetime
