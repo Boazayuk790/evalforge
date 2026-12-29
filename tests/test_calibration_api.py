@@ -39,6 +39,8 @@ def test_calibration_metrics(client):
     assert c["spearman"] == pytest.approx(1.0)
     assert c["pearson"] > 0.95
     assert c["within_0_1"] == 1.0
+    assert c["weighted_kappa"] == pytest.approx(0.9464, abs=1e-3)
+    assert c["per_criterion_kappa"]["Accuracy"] == pytest.approx(0.9464, abs=1e-3)
     assert c["per_criterion_mae"]["Accuracy"] == pytest.approx(0.0667, abs=1e-3)
 
 

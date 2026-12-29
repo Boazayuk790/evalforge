@@ -84,4 +84,3 @@ def test_prompt_neutralizes_delimiter_injection():
 
 def test_prompt_includes_retry_feedback():
     assert "Missing criteria" in build_prompt("t", "s", CRITERIA, feedback="Missing criteria: Clarity")
-

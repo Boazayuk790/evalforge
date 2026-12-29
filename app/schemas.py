@@ -134,4 +134,44 @@ class CalibrationOut(BaseModel):
     pearson: float | None
     spearman: float | None
     within_0_1: float | None
+    weighted_kappa: float | None = None
     per_criterion_mae: dict[str, float | None]
+    per_criterion_kappa: dict[str, float | None] = {}
+
+
+class ScorerReliability(BaseModel):
+    scorer_id: int
+    n_items: int
+    mae_vs_consensus: float
+    bias_vs_consensus: float
+    flagged: bool
+    reason: str | None = None
+
+
+class ReliabilityOut(BaseModel):
+    rubric_id: int
+    n_scorers: int
+    n_multi_scored: int
+    alpha: float | None
+    alpha_label: str
+    alpha_per_criterion: dict[str, float | None]
+    scorers: list[ScorerReliability]
+    note: str | None = None
+
+
+class DriftOut(BaseModel):
+    rubric_id: int
+    window: int
+    status: str
+    baseline_n: int
+    recent_n: int
+    mean_baseline: float | None
+    mean_recent: float | None
+    shift: float | None
+    effect_size: float | None
+    z: float | None
+    score_drift: bool
+    judge_model_changed: bool
+    baseline_failure_rate: float | None
+    recent_failure_rate: float | None
+    alerts: list[str]
