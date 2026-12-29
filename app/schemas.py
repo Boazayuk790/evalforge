@@ -98,4 +98,40 @@ class EvaluationOut(ORM):
     rubric_id: int
     status: str
     scores: dict | None
+    judge_model: str | None = None
+    attempts: int = 0
+    error: str | None = None
+    normalized_score: float | None = None
     created_at: datetime
+
+
+class HumanScoreItem(BaseModel):
+    name: str = Field(min_length=1, max_length=80)
+    score: float = Field(ge=0)
+    rationale: str = Field(default="", max_length=2000)
+
+
+class HumanScoreCreate(BaseModel):
+    rubric_id: int
+    scores: list[HumanScoreItem] = Field(min_length=1, max_length=30)
+
+
+class HumanScoreOut(ORM):
+    id: int
+    response_id: int
+    rubric_id: int
+    scorer_id: int
+    scores: list
+    normalized_score: float
+    created_at: datetime
+
+
+class CalibrationOut(BaseModel):
+    rubric_id: int
+    n_pairs: int
+    mae: float | None
+    bias: float | None
+    pearson: float | None
+    spearman: float | None
+    within_0_1: float | None
+    per_criterion_mae: dict[str, float | None]

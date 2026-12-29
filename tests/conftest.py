@@ -3,6 +3,8 @@ import os
 os.environ["DATABASE_URL"] = "sqlite://"
 os.environ["SECRET_KEY"] = "test-secret-key-that-is-at-least-32-bytes-long"
 os.environ["AUTO_CREATE_TABLES"] = "0"
+os.environ["QUEUE_MODE"] = "none"
+os.environ["JUDGE_PROVIDER"] = "fake"
 
 import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402

@@ -1,6 +1,6 @@
 from datetime import datetime, timezone
 
-from sqlalchemy import JSON, DateTime, ForeignKey, Integer, String, Text
+from sqlalchemy import JSON, DateTime, Float, ForeignKey, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db import Base
@@ -65,6 +65,25 @@ class Evaluation(Base):
     rubric_id: Mapped[int] = mapped_column(ForeignKey("rubrics.id"))
     status: Mapped[str] = mapped_column(String(20), default="pending")  # pending|running|done|failed
     scores: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    judge_model: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    attempts: Mapped[int] = mapped_column(Integer, default=0)
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    normalized_score: Mapped[float | None] = mapped_column(Float, nullable=True)  # 0..1
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
+class HumanScore(Base):
+    """Gold-standard human scores used to calibrate the LLM judge."""
+
+    __tablename__ = "human_scores"
+    __table_args__ = (UniqueConstraint("response_id", "rubric_id", "scorer_id"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    org_id: Mapped[int] = mapped_column(ForeignKey("organizations.id"), index=True)
+    response_id: Mapped[int] = mapped_column(ForeignKey("responses.id"), index=True)
+    rubric_id: Mapped[int] = mapped_column(ForeignKey("rubrics.id"))
+    scorer_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    scores: Mapped[list] = mapped_column(JSON)
+    normalized_score: Mapped[float] = mapped_column(Float)  # 0..1
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
 
 

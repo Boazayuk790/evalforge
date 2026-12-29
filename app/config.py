@@ -5,9 +5,15 @@ from dataclasses import dataclass
 @dataclass(frozen=True)
 class Settings:
     database_url: str = os.environ.get("DATABASE_URL", "sqlite:///./dev.db")
+    redis_url: str = os.environ.get("REDIS_URL", "redis://localhost:6379/0")
     secret_key: str = os.environ.get("SECRET_KEY", "dev-secret-change-me")
     access_token_minutes: int = int(os.environ.get("ACCESS_TOKEN_MINUTES", "60"))
     auto_create_tables: bool = os.environ.get("AUTO_CREATE_TABLES", "1") == "1"
+    queue_mode: str = os.environ.get("QUEUE_MODE", "inline")  # celery | inline | none
+    judge_provider: str = os.environ.get("JUDGE_PROVIDER", "fake")  # gemini | fake
+    gemini_api_key: str = os.environ.get("GEMINI_API_KEY", "")
+    gemini_model: str = os.environ.get("GEMINI_MODEL", "gemini-2.5-flash")
+    judge_max_attempts: int = int(os.environ.get("JUDGE_MAX_ATTEMPTS", "3"))
 
 
 settings = Settings()
