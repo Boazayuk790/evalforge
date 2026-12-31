@@ -11,6 +11,8 @@ measure judge reliability against human gold labels, and (coming) detect low-qua
   outlier flagging, and judge drift detection.
 - Phase 4: Docker code sandbox. Hidden stdin/stdout tests run submitted Python in a locked-down container;
   the pass rate is stored per run and given to the LLM judge as trusted evidence.
+- Phase 5: integrity checks: near-duplicate / plagiarism detection (text and code), weak AI-text signals with a
+  fairness audit, and rubber-stamping signals for human scorers.
 
 ## Run (Docker)
 ```bash
@@ -64,9 +66,22 @@ containers share the host kernel, so for hostile public traffic set `SANDBOX_RUN
 dedicated sandbox host/VM; and do not mount `docker.sock` into a network-facing container. In dev, run the API with
 `QUEUE_MODE=inline` on the machine that has Docker Desktop.
 
+## Integrity checks
+- `GET /tasks/{id}/integrity?threshold=0.8`: near-duplicate pairs (word-shingle Jaccard; for code, names, comments
+  and formatting are ignored, so renamed copies are caught), weak AI-text signals for human answers, and a
+  fairness audit of those signals by `author_label`.
+- `GET /rubrics/{id}/scorer-integrity`: human scorers who repeat identical scores, give every criterion the same
+  score, or submit implausibly fast (needs 10+ submissions).
+
+**These are review signals, not verdicts.** No detector can prove who wrote a text. Only assistant boilerplate
+("As an AI language model...", "Here is a revised version...") counts as `likely`; style heuristics alone can reach
+`possible` at most. The fairness report warns when a group of writers (e.g. non-native English speakers, if you
+label them via `author_label`) is flagged at 2x the overall rate. Very short answers are not compared, and short
+canonical code solutions can collide by chance.
+
 ## Known limits (planned)
 Single judge per evaluation, stuck-`running` recovery after worker crash, login rate limiting, refresh tokens.
 
 ## Roadmap
 1. Foundation (done) 2. LLM judge + calibration (done) 3. Agreement metrics + reviewer reliability + drift (done)
-4. Code sandbox (done) 5. Fraud / AI-text detection 6. Dashboard + observability 7. Benchmark + write-up
+4. Code sandbox (done) 5. Fraud / AI-text detection (done) 6. Dashboard + observability 7. Benchmark + write-up

@@ -204,3 +204,64 @@ class CodeRunOut(ORM):
     results: list | None
     error: str | None
     created_at: datetime
+
+
+class Signal(BaseModel):
+    name: str
+    detail: str
+
+
+class DuplicatePair(BaseModel):
+    response_a: int
+    response_b: int
+    similarity: float
+    exact: bool
+    author_a: str
+    author_b: str
+
+
+class AIFlag(BaseModel):
+    response_id: int
+    label: str
+    score: float
+    signals: list[Signal]
+
+
+class FairnessGroup(BaseModel):
+    group: str
+    n: int
+    flag_rate: float
+    ratio_to_overall: float | None
+    warning: bool
+
+
+class FairnessOut(BaseModel):
+    overall_flag_rate: float | None
+    groups: list[FairnessGroup]
+    note: str | None = None
+
+
+class IntegrityOut(BaseModel):
+    task_id: int
+    kind: str
+    n_responses: int
+    truncated: bool
+    threshold: float
+    duplicate_pairs: list[DuplicatePair]
+    n_ai_analyzed: int
+    ai_flags: list[AIFlag]
+    fairness: FairnessOut | None
+    notes: list[str]
+
+
+class ScorerIntegrity(BaseModel):
+    scorer_id: int
+    n: int
+    status: str
+    signals: list[Signal]
+
+
+class ScorerIntegrityOut(BaseModel):
+    rubric_id: int
+    scorers: list[ScorerIntegrity]
+    note: str
