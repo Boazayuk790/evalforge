@@ -175,3 +175,32 @@ class DriftOut(BaseModel):
     baseline_failure_rate: float | None
     recent_failure_rate: float | None
     alerts: list[str]
+
+
+class TestCaseCreate(BaseModel):
+    __test__ = False
+    name: str = Field(default="", max_length=80)
+    stdin: str = Field(default="", max_length=10000)
+    expected_stdout: str = Field(max_length=10000)
+
+
+class TestCaseOut(ORM):
+    __test__ = False
+    id: int
+    task_id: int
+    name: str
+    stdin: str
+    expected_stdout: str
+    created_at: datetime
+
+
+class CodeRunOut(ORM):
+    id: int
+    response_id: int
+    status: str
+    passed: int | None
+    total: int | None
+    score: float | None
+    results: list | None
+    error: str | None
+    created_at: datetime

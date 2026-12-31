@@ -84,3 +84,9 @@ def test_prompt_neutralizes_delimiter_injection():
 
 def test_prompt_includes_retry_feedback():
     assert "Missing criteria" in build_prompt("t", "s", CRITERIA, feedback="Missing criteria: Clarity")
+
+
+def test_prompt_includes_trusted_test_results_only_when_given():
+    with_tests = build_prompt("t", "s", CRITERIA, test_summary="3 of 4 hidden tests passed")
+    assert "<test_results>\n3 of 4 hidden tests passed\n</test_results>" in with_tests
+    assert "<test_results>\n" not in build_prompt("t", "s", CRITERIA)

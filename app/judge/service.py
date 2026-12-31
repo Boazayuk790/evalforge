@@ -7,6 +7,7 @@ from app.judge.client import JudgeClient, JudgeClientError
 from app.judge.parsing import ScoreValidationError, parse_judge_output
 from app.judge.prompt import build_prompt
 from app.models import Evaluation, Response, Rubric, Task
+from app.sandbox.service import latest_test_summary
 
 
 def run_evaluation(
@@ -30,11 +31,12 @@ def run_evaluation(
         response = db.get(Response, ev.response_id)
         rubric = db.get(Rubric, ev.rubric_id)
         task = db.get(Task, response.task_id)
+        test_summary = latest_test_summary(db, response.id)
         feedback, last_error = None, "Unknown error"
         for attempt in range(1, max_attempts + 1):
             ev.attempts = attempt
             db.commit()
-            prompt = build_prompt(task.prompt, response.content, rubric.criteria, feedback)
+            prompt = build_prompt(task.prompt, response.content, rubric.criteria, feedback, test_summary)
             try:
                 raw = client.generate(prompt)
                 items, norm = parse_judge_output(raw, rubric.criteria)

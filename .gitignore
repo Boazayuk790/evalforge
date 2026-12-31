@@ -4,4 +4,3 @@ __pycache__/
 *.db
 .pytest_cache/
 .venv/
-evalforge_bundle*

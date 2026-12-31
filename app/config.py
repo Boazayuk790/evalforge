@@ -14,6 +14,9 @@ class Settings:
     gemini_api_key: str = os.environ.get("GEMINI_API_KEY", "")
     gemini_model: str = os.environ.get("GEMINI_MODEL", "gemini-2.5-flash")
     judge_max_attempts: int = int(os.environ.get("JUDGE_MAX_ATTEMPTS", "3"))
+    sandbox_image: str = os.environ.get("SANDBOX_IMAGE", "python:3.12-slim")
+    sandbox_time_limit: float = float(os.environ.get("SANDBOX_TIME_LIMIT", "5"))
+    sandbox_runtime: str = os.environ.get("SANDBOX_RUNTIME", "")  # e.g. runsc (gVisor) for stronger isolation
 
 
 settings = Settings()

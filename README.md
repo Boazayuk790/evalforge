@@ -9,6 +9,8 @@ measure judge reliability against human gold labels, and (coming) detect low-qua
   Alembic migrations, human gold scores, judge calibration metrics (MAE, bias, Pearson, Spearman).
 - Phase 3: agreement statistics (Cohen's weighted kappa, Krippendorff's alpha), reviewer reliability with
   outlier flagging, and judge drift detection.
+- Phase 4: Docker code sandbox. Hidden stdin/stdout tests run submitted Python in a locked-down container;
+  the pass rate is stored per run and given to the LLM judge as trusted evidence.
 
 ## Run (Docker)
 ```bash
@@ -43,9 +45,28 @@ the judge agrees with humans. Publish these numbers: they are the proof the judg
 The statistics are validated against published reference values (Krippendorff's worked example: nominal 0.743,
 interval 0.849; the textbook Cohen's kappa example: 0.4).
 
+## Code sandbox
+```bash
+docker pull python:3.12-slim      # once
+```
+1. Create a task with `"task_type": "code"` and add hidden tests: `POST /tasks/{id}/test-cases`
+   (`{"stdin": "1 2", "expected_stdout": "3"}`). Only staff and above can read them.
+2. Submit a response (a Python program that reads stdin and prints to stdout).
+3. `POST /responses/{id}/code-runs` runs every test; `GET /code-runs/{id}` shows pass/fail, status
+   (`passed`, `wrong_output`, `timeout`, `killed`, `output_limit`, `runtime_error`) and runtime per test, never
+   the inputs or expected outputs.
+4. Evaluate the same response with the LLM judge: it receives e.g. "2 of 3 hidden tests passed" as trusted evidence.
+
+**Security model.** Each test runs in its own throwaway container: no network, read-only filesystem, 16 MB tmpfs,
+all capabilities dropped, non-root user, 128 MB memory, 64 processes, no host mounts, hard timeout, capped output.
+Output is compared outside the container, so submitted code cannot tamper with the grader. Limits of the approach:
+containers share the host kernel, so for hostile public traffic set `SANDBOX_RUNTIME=runsc` (gVisor) or use a
+dedicated sandbox host/VM; and do not mount `docker.sock` into a network-facing container. In dev, run the API with
+`QUEUE_MODE=inline` on the machine that has Docker Desktop.
+
 ## Known limits (planned)
 Single judge per evaluation, stuck-`running` recovery after worker crash, login rate limiting, refresh tokens.
 
 ## Roadmap
 1. Foundation (done) 2. LLM judge + calibration (done) 3. Agreement metrics + reviewer reliability + drift (done)
-4. Code sandbox 5. Fraud / AI-text detection 6. Dashboard + observability 7. Benchmark + write-up
+4. Code sandbox (done) 5. Fraud / AI-text detection 6. Dashboard + observability 7. Benchmark + write-up
