@@ -13,6 +13,8 @@ measure judge reliability against human gold labels, and (coming) detect low-qua
   the pass rate is stored per run and given to the LLM judge as trusted evidence.
 - Phase 5: integrity checks: near-duplicate / plagiarism detection (text and code), weak AI-text signals with a
   fairness audit, and rubber-stamping signals for human scorers.
+- Phase 6: observability. Every judge call is traced (latency, tokens, estimated cost, outcome), requests carry an
+  `X-Request-ID` with structured JSON logs, and a React dashboard shows it all at `/dashboard`.
 
 ## Run (Docker)
 ```bash
@@ -79,9 +81,26 @@ dedicated sandbox host/VM; and do not mount `docker.sock` into a network-facing 
 label them via `author_label`) is flagged at 2x the overall rate. Very short answers are not compared, and short
 canonical code solutions can collide by chance.
 
+## Dashboard and tracing
+Open **http://localhost:8000/dashboard** and sign in (or create an organization). Tabs: overview with judge usage
+(calls, success rate, p50/p95 latency, tokens, cost), calibration / reliability / drift per rubric, integrity reports
+per task, and recent evaluations with a per-attempt trace.
+
+- `GET /stats/usage?days=30`: judge-model success rate, latency percentiles, tokens, estimated cost, per-day series.
+- `GET /evaluations/{id}/trace`: every judge call behind one evaluation (attempt, outcome, latency, tokens, cost).
+- `GET /dashboard/summary`: counts, status breakdowns and recent evaluations for the signed-in organization.
+- Every response carries `X-Request-ID` (a valid incoming id is reused, anything else is replaced) and each request
+  writes one JSON log line with its latency.
+- Cost is only estimated when you set `JUDGE_PRICE_INPUT_PER_M` / `JUDGE_PRICE_OUTPUT_PER_M` (USD per 1M tokens, from
+  your provider's pricing page). Prices are never hard-coded because they change; without them cost shows `n/a`.
+
+The dashboard is React 18 (pinned UMD build from unpkg) with no build step: one static file, served with a strict
+CSP. `tests/js/dashboard_smoke.js` runs its real UI code under Node against a mocked API (login, every tab, traces,
+401 sign-out); `pytest` runs it automatically when Node.js is installed.
+
 ## Known limits (planned)
 Single judge per evaluation, stuck-`running` recovery after worker crash, login rate limiting, refresh tokens.
 
 ## Roadmap
 1. Foundation (done) 2. LLM judge + calibration (done) 3. Agreement metrics + reviewer reliability + drift (done)
-4. Code sandbox (done) 5. Fraud / AI-text detection (done) 6. Dashboard + observability 7. Benchmark + write-up
+4. Code sandbox (done) 5. Fraud / AI-text detection (done) 6. Dashboard + observability (done) 7. Benchmark + write-up

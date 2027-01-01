@@ -4,7 +4,10 @@ from fastapi import FastAPI
 
 from app.config import settings
 from app.db import Base, engine
-from app.routers import auth, calibration, code, evaluations, integrity, quality, rubrics, tasks
+from app.observability import request_context, setup_logging
+from app.routers import (
+    auth, calibration, code, evaluations, integrity, observability, quality, rubrics, tasks,
+)
 
 
 @asynccontextmanager
@@ -14,7 +17,9 @@ async def lifespan(_: FastAPI):
     yield
 
 
-app = FastAPI(title="EvalForge", version="0.5.0", lifespan=lifespan)
+setup_logging()
+app = FastAPI(title="EvalForge", version="0.6.0", lifespan=lifespan)
+app.middleware("http")(request_context)
 app.include_router(auth.router)
 app.include_router(rubrics.router)
 app.include_router(tasks.router)
@@ -23,6 +28,7 @@ app.include_router(calibration.router)
 app.include_router(quality.router)
 app.include_router(code.router)
 app.include_router(integrity.router)
+app.include_router(observability.router)
 
 
 @app.get("/health")

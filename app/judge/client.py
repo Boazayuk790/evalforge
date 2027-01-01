@@ -7,6 +7,7 @@ class JudgeClientError(RuntimeError):
 
 class JudgeClient:
     name = "base"
+    last_usage: dict | None = None  # {"prompt_tokens": int|None, "completion_tokens": int|None} after each call
 
     def generate(self, prompt: str) -> str:  # pragma: no cover - interface
         raise NotImplementedError
@@ -20,6 +21,7 @@ class GeminiJudgeClient(JudgeClient):
         self.name = f"gemini:{model}"
 
     def generate(self, prompt: str) -> str:
+        self.last_usage = None
         url = f"https://generativelanguage.googleapis.com/v1beta/models/{self.model}:generateContent"
         body = {
             "contents": [{"role": "user", "parts": [{"text": prompt}]}],
@@ -32,6 +34,14 @@ class GeminiJudgeClient(JudgeClient):
         if r.status_code != 200:
             raise JudgeClientError(f"Gemini returned HTTP {r.status_code}")
         try:
-            return r.json()["candidates"][0]["content"]["parts"][0]["text"]
+            data = r.json()
+            text = data["candidates"][0]["content"]["parts"][0]["text"]
         except (KeyError, IndexError, TypeError, ValueError) as exc:
             raise JudgeClientError("Unexpected Gemini response shape") from exc
+        meta = data.get("usageMetadata") or {}
+        out_tokens = [meta.get("candidatesTokenCount"), meta.get("thoughtsTokenCount")]  # thinking tokens are billed as output
+        self.last_usage = {
+            "prompt_tokens": meta.get("promptTokenCount"),
+            "completion_tokens": sum(t for t in out_tokens if t) if any(out_tokens) else None,
+        }
+        return text

@@ -6,8 +6,22 @@ from sqlalchemy.orm import Session
 from app.judge.client import JudgeClient, JudgeClientError
 from app.judge.parsing import ScoreValidationError, parse_judge_output
 from app.judge.prompt import build_prompt
-from app.models import Evaluation, Response, Rubric, Task
+from app import usage
+from app.models import Evaluation, LlmCall, Response, Rubric, Task
 from app.sandbox.service import latest_test_summary
+
+
+def _trace(db: Session, ev: Evaluation, attempt: int, client: JudgeClient, started: float, status: str, error) -> None:
+    """Record one judge call (latency, tokens, estimated cost, outcome). Committed with the attempt."""
+    meta = client.last_usage or {}
+    prompt_tokens, completion_tokens = meta.get("prompt_tokens"), meta.get("completion_tokens")
+    db.add(LlmCall(
+        org_id=ev.org_id, evaluation_id=ev.id, attempt=attempt, model=client.name,
+        latency_ms=int((time.perf_counter() - started) * 1000),
+        prompt_tokens=prompt_tokens, completion_tokens=completion_tokens,
+        cost_usd=usage.estimate_cost(prompt_tokens, completion_tokens, *usage.current_prices()),
+        status=status, error=(error or None) and str(error)[:200],
+    ))
 
 
 def run_evaluation(
@@ -37,21 +51,27 @@ def run_evaluation(
             ev.attempts = attempt
             db.commit()
             prompt = build_prompt(task.prompt, response.content, rubric.criteria, feedback, test_summary)
+            started = time.perf_counter()
             try:
                 raw = client.generate(prompt)
-                items, norm = parse_judge_output(raw, rubric.criteria)
-            except ScoreValidationError as exc:
-                last_error, feedback = f"Invalid judge output: {exc}", str(exc)
             except JudgeClientError as exc:
+                _trace(db, ev, attempt, client, started, "error", str(exc))
                 last_error, feedback = f"Judge call failed: {exc}", None
                 if attempt < max_attempts:
                     sleep(min(2**attempt, 10))
-            else:
-                ev.scores = {"criteria": items}
-                ev.normalized_score = norm
-                ev.status, ev.error = "done", None
-                db.commit()
-                return ev
+                continue
+            try:
+                items, norm = parse_judge_output(raw, rubric.criteria)
+            except ScoreValidationError as exc:
+                _trace(db, ev, attempt, client, started, "invalid_output", str(exc))
+                last_error, feedback = f"Invalid judge output: {exc}", str(exc)
+                continue
+            _trace(db, ev, attempt, client, started, "ok", None)
+            ev.scores = {"criteria": items}
+            ev.normalized_score = norm
+            ev.status, ev.error = "done", None
+            db.commit()
+            return ev
         ev.status, ev.error = "failed", last_error
         db.commit()
         return ev

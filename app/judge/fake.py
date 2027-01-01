@@ -9,14 +9,16 @@ class ScriptedJudgeClient(JudgeClient):
 
     name = "scripted"
 
-    def __init__(self, outputs: list):
+    def __init__(self, outputs: list, usages: list | None = None):
         self.outputs = list(outputs)
+        self.usages = list(usages) if usages else []
         self.calls = 0
         self.prompts: list[str] = []
 
     def generate(self, prompt: str) -> str:
         self.prompts.append(prompt)
         self.calls += 1
+        self.last_usage = self.usages.pop(0) if self.usages else None
         item = self.outputs.pop(0)
         if isinstance(item, Exception):
             raise item

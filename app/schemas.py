@@ -265,3 +265,72 @@ class ScorerIntegrityOut(BaseModel):
     rubric_id: int
     scorers: list[ScorerIntegrity]
     note: str
+
+
+class LlmCallOut(ORM):
+    id: int
+    evaluation_id: int
+    attempt: int
+    model: str
+    latency_ms: int
+    prompt_tokens: int | None
+    completion_tokens: int | None
+    cost_usd: float | None
+    status: str
+    error: str | None
+    created_at: datetime
+
+
+class ModelUsage(BaseModel):
+    model: str
+    calls: int
+    success_rate: float
+    avg_latency_ms: int
+
+
+class DailyUsage(BaseModel):
+    date: str
+    calls: int
+    failures: int
+    avg_latency_ms: int
+
+
+class UsageOut(BaseModel):
+    days: int
+    n_calls: int
+    n_ok: int
+    success_rate: float | None
+    latency_p50_ms: float | None
+    latency_p95_ms: float | None
+    prompt_tokens: int
+    completion_tokens: int
+    total_cost_usd: float | None
+    cost_note: str | None
+    by_model: list[ModelUsage]
+    daily: list[DailyUsage]
+
+
+class SummaryCounts(BaseModel):
+    tasks: int
+    responses: int
+    rubrics: int
+    human_scores: int
+    evaluations: int
+    code_runs: int
+
+
+class RecentEvaluation(ORM):
+    id: int
+    status: str
+    normalized_score: float | None
+    judge_model: str | None
+    attempts: int
+    created_at: datetime
+
+
+class DashboardSummaryOut(BaseModel):
+    counts: SummaryCounts
+    evaluations_by_status: dict[str, int]
+    code_runs_by_status: dict[str, int]
+    mean_normalized_score: float | None
+    recent_evaluations: list[RecentEvaluation]

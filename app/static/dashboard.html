@@ -1,0 +1,409 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>EvalForge dashboard</title>
+<style>
+  :root { --bg:#f6f7f9; --card:#fff; --text:#1c2330; --muted:#677084; --line:#e3e6ec; --accent:#3b5bdb;
+          --green:#1f8a4c; --red:#c92a2a; --amber:#b7791f; --grey:#6b7280; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#12151c; --card:#1b2029; --text:#e6e9ef; --muted:#9aa3b5; --line:#2b3240; --accent:#748ffc;
+            --green:#51cf66; --red:#ff8787; --amber:#fcc419; --grey:#9ca3af; }
+  }
+  * { box-sizing: border-box; }
+  body { margin:0; font:14px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif; background:var(--bg); color:var(--text); }
+  header { display:flex; align-items:center; gap:16px; flex-wrap:wrap; padding:12px 20px; background:var(--card); border-bottom:1px solid var(--line); }
+  header h1 { margin:0; font-size:18px; }
+  nav { display:flex; gap:6px; flex:1; flex-wrap:wrap; }
+  .tab { border:1px solid transparent; background:none; color:var(--muted); padding:6px 12px; border-radius:8px; cursor:pointer; font:inherit; }
+  .tab.active { background:var(--accent); color:#fff; }
+  main { max-width:1100px; margin:0 auto; padding:20px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:16px; margin-bottom:16px; }
+  .card h2 { margin:0 0 12px; font-size:15px; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(150px,1fr)); gap:12px; }
+  .stat { border:1px solid var(--line); border-radius:10px; padding:10px 12px; }
+  .stat .label { color:var(--muted); font-size:12px; }
+  .stat .value { font-size:20px; font-weight:600; }
+  .stat .hint { color:var(--muted); font-size:11px; }
+  .row { display:flex; flex-wrap:wrap; gap:16px; margin-top:12px; }
+  .badges { display:flex; gap:6px; align-items:center; flex-wrap:wrap; }
+  .badge { display:inline-block; padding:1px 8px; border-radius:999px; font-size:12px; border:1px solid currentColor; }
+  .green { color:var(--green); } .red { color:var(--red); } .amber { color:var(--amber); } .grey { color:var(--grey); }
+  table { width:100%; border-collapse:collapse; margin-top:8px; }
+  th, td { text-align:left; padding:6px 8px; border-bottom:1px solid var(--line); vertical-align:top; }
+  th { color:var(--muted); font-weight:500; font-size:12px; }
+  tr.click { cursor:pointer; } tr.click:hover { background:var(--bg); }
+  .muted { color:var(--muted); } .err { color:var(--red); }
+  select, input { font:inherit; padding:7px 10px; border:1px solid var(--line); border-radius:8px; background:var(--card); color:var(--text); }
+  input { width:100%; margin-bottom:10px; }
+  .primary { background:var(--accent); color:#fff; border:0; padding:8px 14px; border-radius:8px; cursor:pointer; font:inherit; }
+  .link { background:none; border:0; color:var(--accent); cursor:pointer; font:inherit; padding:0; }
+  .login { max-width:360px; margin:12vh auto; }
+  .chart { width:100%; max-width:720px; height:auto; } .bar { fill:var(--accent); } .tick { fill:var(--muted); font-size:9px; }
+  ul.plain { margin:6px 0 0; padding-left:18px; }
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script src="https://unpkg.com/react@18.3.1/umd/react.production.min.js" crossorigin></script>
+<script src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.production.min.js" crossorigin></script>
+<script>
+(function () {
+  "use strict";
+  var root = document.getElementById("root");
+  if (typeof React === "undefined" || typeof ReactDOM === "undefined") {
+    root.textContent = "Could not load React from unpkg.com. Check your internet connection and reload.";
+    return;
+  }
+  var h = React.createElement;
+  var useState = React.useState;
+  var useEffect = React.useEffect;
+
+  // ---------------------------------------------------------------- API
+  var token = "";
+  try { token = sessionStorage.getItem("ef_token") || ""; } catch (e) { token = ""; }
+  var unauthorizedHandler = function () {};
+
+  function setToken(t) {
+    token = t;
+    try { if (t) sessionStorage.setItem("ef_token", t); else sessionStorage.removeItem("ef_token"); } catch (e) { /* ignore */ }
+  }
+
+  function detail(data) {
+    if (!data || !data.detail) return null;
+    if (typeof data.detail === "string") return data.detail;
+    if (Array.isArray(data.detail)) return data.detail.map(function (d) { return d.msg || JSON.stringify(d); }).join("; ");
+    return JSON.stringify(data.detail);
+  }
+
+  function call(path, options) {
+    options = options || {};
+    var headers = { "Content-Type": "application/json" };
+    if (token) headers.Authorization = "Bearer " + token;
+    return fetch(path, {
+      method: options.method || "GET",
+      headers: headers,
+      body: options.body ? JSON.stringify(options.body) : undefined
+    }).then(function (res) {
+      return res.json().catch(function () { return null; }).then(function (data) {
+        if (!res.ok) {
+          var err = new Error(detail(data) || res.statusText || "Request failed");
+          err.status = res.status;
+          throw err;
+        }
+        return data;
+      });
+    });
+  }
+
+  function useApi(path) {
+    var s = useState({ data: null, error: null, loading: !!path });
+    var state = s[0], setState = s[1];
+    useEffect(function () {
+      if (!path) { setState({ data: null, error: null, loading: false }); return undefined; }
+      var cancelled = false;
+      setState({ data: null, error: null, loading: true });
+      call(path).then(function (data) {
+        if (!cancelled) setState({ data: data, error: null, loading: false });
+      }).catch(function (error) {
+        if (cancelled) return;
+        if (error.status === 401) unauthorizedHandler();
+        setState({ data: null, error: error.message, loading: false });
+      });
+      return function () { cancelled = true; };
+    }, [path]);
+    return state;
+  }
+
+  // ---------------------------------------------------------------- formatting
+  function missing(n) { return n === null || n === undefined; }
+  function fmtNum(n, d) { return missing(n) ? "\u2014" : Number(n).toFixed(d === undefined ? 2 : d); }
+  function fmtInt(n) { return missing(n) ? "\u2014" : Math.round(n).toLocaleString("en-US"); }
+  function fmtMs(n) { return missing(n) ? "\u2014" : Math.round(n) + " ms"; }
+  function fmtPct(n) { return missing(n) ? "\u2014" : (Math.round(n * 1000) / 10) + "%"; }
+  function fmtCost(n) { return missing(n) ? "n/a" : "$" + Number(n).toFixed(n < 0.01 ? 5 : 2); }
+  function fmtTime(t) { return missing(t) ? "\u2014" : String(t).replace("T", " ").slice(0, 19); }
+
+  function tone(status) {
+    var good = ["done", "passed", "ok", "stable", "reliable"];
+    var bad = ["failed", "drift", "unreliable", "error", "invalid_output", "flagged", "likely", "warning"];
+    var warn = ["pending", "running", "possible", "tentative", "insufficient_data"];
+    if (good.indexOf(status) >= 0) return "green";
+    if (bad.indexOf(status) >= 0) return "red";
+    if (warn.indexOf(status) >= 0) return "amber";
+    return "grey";
+  }
+
+  // ---------------------------------------------------------------- building blocks
+  function Badge(props) { return h("span", { className: "badge " + tone(props.status || props.text) }, props.text); }
+
+  function Stat(props) {
+    return h("div", { className: "stat" },
+      h("div", { className: "label" }, props.label),
+      h("div", { className: "value" }, props.value),
+      props.hint ? h("div", { className: "hint" }, props.hint) : null);
+  }
+
+  function Card(props) { return h("section", { className: "card" }, h("h2", null, props.title), props.children); }
+
+  function renderAsync(state, render) {
+    if (state.loading) return h("p", { className: "muted" }, "Loading\u2026");
+    if (state.error) return h("p", { className: "err" }, "Error: " + state.error);
+    if (state.data === null || state.data === undefined) return null;
+    return render(state.data);
+  }
+
+  function Table(props) {
+    return h("table", null,
+      h("thead", null, h("tr", null, props.head.map(function (c) { return h("th", { key: c }, c); }))),
+      h("tbody", null, props.rows.map(function (cells, i) {
+        return h("tr", { key: i, className: props.onRow ? "click" : "", onClick: props.onRow ? function () { props.onRow(i); } : undefined },
+          cells.map(function (cell, j) { return h("td", { key: j }, cell); }));
+      })));
+  }
+
+  function BarChart(props) {
+    var data = props.data || [];
+    if (!data.length) return h("p", { className: "muted" }, "No data yet");
+    var max = Math.max.apply(null, data.map(function (d) { return d.value; }).concat([1]));
+    var w = 28, gap = 6, height = 100;
+    var width = data.length * (w + gap);
+    return h("svg", { viewBox: "0 0 " + width + " " + (height + 22), className: "chart", role: "img", "aria-label": props.label },
+      data.map(function (d, i) {
+        var bh = Math.round(d.value / max * height);
+        return h("g", { key: d.label },
+          h("rect", { x: i * (w + gap), y: height - bh, width: w, height: bh, rx: 3, className: "bar" }, h("title", null, d.label + ": " + d.value)),
+          h("text", { x: i * (w + gap) + w / 2, y: height + 14, textAnchor: "middle", className: "tick" }, d.label.slice(5)));
+      }));
+  }
+
+  function statusBadges(label, counts) {
+    var keys = Object.keys(counts || {});
+    return h("div", { className: "badges" }, h("strong", null, label + ":"),
+      keys.length ? keys.map(function (k) { return h(Badge, { key: k, text: k + " " + counts[k], status: k }); })
+                  : h("span", { className: "muted" }, "none yet"));
+  }
+
+  function picker(list, value, labelOf, onChange) {
+    return h("select", { value: value || "", onChange: function (e) { onChange(Number(e.target.value)); } },
+      list.map(function (item) { return h("option", { key: item.id, value: item.id }, labelOf(item)); }));
+  }
+
+  // ---------------------------------------------------------------- sign in
+  function Login(props) {
+    var m = useState("login"), mode = m[0], setMode = m[1];
+    var f = useState({ org: "", email: "", password: "" }), form = f[0], setForm = f[1];
+    var e = useState(null), error = e[0], setError = e[1];
+    var b = useState(false), busy = b[0], setBusy = b[1];
+
+    function field(name) {
+      return function (ev) { var next = Object.assign({}, form); next[name] = ev.target.value; setForm(next); };
+    }
+    function submit(ev) {
+      ev.preventDefault();
+      setBusy(true); setError(null);
+      var body = mode === "login" ? { email: form.email, password: form.password }
+                                  : { org_name: form.org, email: form.email, password: form.password };
+      call(mode === "login" ? "/auth/login" : "/auth/register", { method: "POST", body: body })
+        .then(function (data) { setToken(data.access_token); props.onAuthed(); })
+        .catch(function (err) { setError(err.message); setBusy(false); });
+    }
+    return h("div", { className: "card login" },
+      h("h2", null, mode === "login" ? "Sign in" : "Create organization"),
+      h("form", { onSubmit: submit },
+        mode === "register" ? h("input", { type: "text", placeholder: "Organization name", value: form.org, onChange: field("org") }) : null,
+        h("input", { type: "email", placeholder: "Email", value: form.email, onChange: field("email") }),
+        h("input", { type: "password", placeholder: "Password (10+ characters)", value: form.password, onChange: field("password") }),
+        error ? h("p", { className: "err" }, error) : null,
+        h("button", { type: "submit", className: "primary", disabled: busy }, busy ? "Please wait\u2026" : (mode === "login" ? "Sign in" : "Create account"))),
+      h("p", { className: "muted" }, mode === "login" ? "New here? " : "Already registered? ",
+        h("button", { type: "button", className: "link", onClick: function () { setMode(mode === "login" ? "register" : "login"); setError(null); } },
+          mode === "login" ? "Create organization" : "Sign in instead")));
+  }
+
+  // ---------------------------------------------------------------- overview
+  function Overview() {
+    var summary = useApi("/dashboard/summary");
+    var usage = useApi("/stats/usage?days=30");
+    return h("div", null,
+      h(Card, { title: "Overview" }, renderAsync(summary, function (s) {
+        var c = s.counts;
+        return h("div", null,
+          h("div", { className: "grid" },
+            h(Stat, { label: "Tasks", value: fmtInt(c.tasks) }),
+            h(Stat, { label: "Responses", value: fmtInt(c.responses) }),
+            h(Stat, { label: "Rubrics", value: fmtInt(c.rubrics) }),
+            h(Stat, { label: "Human scores", value: fmtInt(c.human_scores) }),
+            h(Stat, { label: "Evaluations", value: fmtInt(c.evaluations) }),
+            h(Stat, { label: "Code runs", value: fmtInt(c.code_runs) }),
+            h(Stat, { label: "Mean judge score", value: fmtNum(s.mean_normalized_score), hint: "0 to 1" })),
+          h("div", { className: "row" }, statusBadges("Evaluations", s.evaluations_by_status), statusBadges("Code runs", s.code_runs_by_status)));
+      })),
+      h(Card, { title: "Judge model usage (last 30 days)" }, renderAsync(usage, function (u) {
+        return h("div", null,
+          h("div", { className: "grid" },
+            h(Stat, { label: "LLM calls", value: fmtInt(u.n_calls) }),
+            h(Stat, { label: "Success rate", value: fmtPct(u.success_rate) }),
+            h(Stat, { label: "Latency p50", value: fmtMs(u.latency_p50_ms) }),
+            h(Stat, { label: "Latency p95", value: fmtMs(u.latency_p95_ms) }),
+            h(Stat, { label: "Tokens in", value: fmtInt(u.prompt_tokens) }),
+            h(Stat, { label: "Tokens out", value: fmtInt(u.completion_tokens) }),
+            h(Stat, { label: "Est. cost", value: fmtCost(u.total_cost_usd), hint: u.cost_note || "" })),
+          h("h2", { style: { marginTop: "16px" } }, "Calls per day"),
+          h(BarChart, { label: "LLM calls per day", data: u.daily.map(function (d) { return { label: d.date, value: d.calls }; }) }),
+          u.by_model.length ? h(Table, { head: ["Model", "Calls", "Success", "Avg latency"],
+            rows: u.by_model.map(function (m) { return [m.model, fmtInt(m.calls), fmtPct(m.success_rate), fmtMs(m.avg_latency_ms)]; }) }) : null);
+      })));
+  }
+
+  // ---------------------------------------------------------------- quality
+  function Quality() {
+    var rubrics = useApi("/rubrics");
+    var sel = useState(null), selected = sel[0], setSelected = sel[1];
+    var list = rubrics.data || [];
+    var rid = selected || (list.length ? list[0].id : null);
+    var cal = useApi(rid ? "/rubrics/" + rid + "/calibration" : null);
+    var rel = useApi(rid ? "/rubrics/" + rid + "/reliability" : null);
+    var drift = useApi(rid ? "/rubrics/" + rid + "/drift" : null);
+
+    return h("div", null,
+      h(Card, { title: "Rubric" }, renderAsync(rubrics, function () {
+        return list.length ? picker(list, rid, function (r) { return r.name + " (#" + r.id + ")"; }, setSelected)
+                           : h("p", { className: "muted" }, "No rubrics yet. Create one with POST /rubrics.");
+      })),
+      rid ? h(Card, { title: "Calibration: judge vs human gold scores" }, renderAsync(cal, function (d) {
+        if (!d.n_pairs) return h("p", { className: "muted" }, "No overlap yet: add human scores (POST /responses/{id}/human-scores) to responses the judge has scored.");
+        var names = Object.keys(d.per_criterion_mae);
+        return h("div", null,
+          h("div", { className: "grid" },
+            h(Stat, { label: "Paired responses", value: fmtInt(d.n_pairs) }),
+            h(Stat, { label: "MAE", value: fmtNum(d.mae, 3), hint: "lower is better" }),
+            h(Stat, { label: "Bias", value: fmtNum(d.bias, 3), hint: "+ means judge scores higher" }),
+            h(Stat, { label: "Pearson", value: fmtNum(d.pearson, 3) }),
+            h(Stat, { label: "Spearman", value: fmtNum(d.spearman, 3) }),
+            h(Stat, { label: "Weighted kappa", value: fmtNum(d.weighted_kappa, 3) }),
+            h(Stat, { label: "Within \u00b10.1", value: fmtPct(d.within_0_1) })),
+          h(Table, { head: ["Criterion", "MAE", "Kappa"],
+            rows: names.map(function (k) { return [k, fmtNum(d.per_criterion_mae[k], 3), fmtNum(d.per_criterion_kappa[k], 3)]; }) }));
+      })) : null,
+      rid ? h(Card, { title: "Scorer reliability" }, renderAsync(rel, function (d) {
+        return h("div", null,
+          h("div", { className: "grid" },
+            h(Stat, { label: "Scorers", value: fmtInt(d.n_scorers) }),
+            h(Stat, { label: "Multi-scored items", value: fmtInt(d.n_multi_scored) }),
+            h(Stat, { label: "Krippendorff alpha", value: fmtNum(d.alpha, 3) })),
+          h("div", { className: "badges", style: { marginTop: "10px" } }, h(Badge, { text: d.alpha_label, status: d.alpha_label })),
+          d.scorers.length ? h(Table, { head: ["Scorer", "Shared items", "Gap to consensus", "Bias", "Status"],
+            rows: d.scorers.map(function (s) {
+              return [s.scorer_id, fmtInt(s.n_items), fmtNum(s.mae_vs_consensus, 3), fmtNum(s.bias_vs_consensus, 3),
+                      s.flagged ? h(Badge, { text: "flagged", status: "flagged" }) : h(Badge, { text: "ok", status: "ok" })];
+            }) }) : null,
+          d.note ? h("p", { className: "muted" }, d.note) : null);
+      })) : null,
+      rid ? h(Card, { title: "Judge drift" }, renderAsync(drift, function (d) {
+        return h("div", null,
+          h("div", { className: "badges" }, h(Badge, { text: d.status, status: d.status }),
+            d.judge_model_changed ? h(Badge, { text: "judge model changed", status: "drift" }) : null),
+          h("div", { className: "grid", style: { marginTop: "10px" } },
+            h(Stat, { label: "Baseline mean", value: fmtNum(d.mean_baseline, 3), hint: d.baseline_n + " scores" }),
+            h(Stat, { label: "Recent mean", value: fmtNum(d.mean_recent, 3), hint: d.recent_n + " scores" }),
+            h(Stat, { label: "Shift", value: fmtNum(d.shift, 3) }),
+            h(Stat, { label: "Effect size", value: fmtNum(d.effect_size, 1) }),
+            h(Stat, { label: "Recent failure rate", value: fmtPct(d.recent_failure_rate) })),
+          d.alerts.length ? h("ul", { className: "plain" }, d.alerts.map(function (a, i) { return h("li", { key: i, className: "err" }, a); })) : null);
+      })) : null);
+  }
+
+  // ---------------------------------------------------------------- integrity
+  function Integrity() {
+    var tasks = useApi("/tasks");
+    var sel = useState(null), selected = sel[0], setSelected = sel[1];
+    var list = tasks.data || [];
+    var tid = selected || (list.length ? list[0].id : null);
+    var report = useApi(tid ? "/tasks/" + tid + "/integrity" : null);
+
+    return h("div", null,
+      h(Card, { title: "Task" }, renderAsync(tasks, function () {
+        return list.length ? picker(list, tid, function (t) { return t.title + " (#" + t.id + ")"; }, setSelected)
+                           : h("p", { className: "muted" }, "No tasks yet.");
+      })),
+      tid ? h(Card, { title: "Integrity report" }, renderAsync(report, function (d) {
+        return h("div", null,
+          h("div", { className: "grid" },
+            h(Stat, { label: "Responses compared", value: fmtInt(d.n_responses) }),
+            h(Stat, { label: "Duplicate pairs", value: fmtInt(d.duplicate_pairs.length) }),
+            h(Stat, { label: "AI-text flags", value: fmtInt(d.ai_flags.length), hint: d.n_ai_analyzed + " analysed" })),
+          h("h2", { style: { marginTop: "16px" } }, "Near-duplicates"),
+          d.duplicate_pairs.length ? h(Table, { head: ["Response A", "Response B", "Similarity", "Match", "Authors"],
+            rows: d.duplicate_pairs.map(function (p) {
+              return ["#" + p.response_a, "#" + p.response_b, fmtPct(p.similarity),
+                      p.exact ? h(Badge, { text: "identical", status: "flagged" }) : h(Badge, { text: "near", status: "possible" }),
+                      p.author_a + " / " + p.author_b];
+            }) }) : h("p", { className: "muted" }, "None found."),
+          h("h2", { style: { marginTop: "16px" } }, "AI-text signals (weak evidence)"),
+          d.ai_flags.length ? h(Table, { head: ["Response", "Label", "Score", "Signals"],
+            rows: d.ai_flags.map(function (f) {
+              return ["#" + f.response_id, h(Badge, { text: f.label, status: f.label }), fmtNum(f.score),
+                      f.signals.map(function (s) { return s.detail; }).join("; ")];
+            }) }) : h("p", { className: "muted" }, "None flagged."),
+          d.fairness ? h("div", null,
+            h("h2", { style: { marginTop: "16px" } }, "Fairness audit of the signals above"),
+            h(Table, { head: ["Group", "Responses", "Flag rate", "vs overall", "Status"],
+              rows: d.fairness.groups.map(function (g) {
+                return [g.group, fmtInt(g.n), fmtPct(g.flag_rate), g.ratio_to_overall === null ? "\u2014" : g.ratio_to_overall + "x",
+                        g.warning ? h(Badge, { text: "warning", status: "warning" }) : h(Badge, { text: "ok", status: "ok" })];
+              }) }),
+            d.fairness.note ? h("p", { className: "muted" }, d.fairness.note) : null) : null,
+          h("ul", { className: "plain muted" }, d.notes.map(function (n, i) { return h("li", { key: i }, n); })));
+      })) : null);
+  }
+
+  // ---------------------------------------------------------------- evaluations + traces
+  function Evaluations() {
+    var list = useApi("/evaluations");
+    var sel = useState(null), selected = sel[0], setSelected = sel[1];
+    var trace = useApi(selected ? "/evaluations/" + selected + "/trace" : null);
+    var rows = (list.data || []).slice().reverse().slice(0, 50);
+
+    return h("div", null,
+      h(Card, { title: "Recent evaluations (click a row for its trace)" }, renderAsync(list, function () {
+        return rows.length ? h(Table, { head: ["ID", "Status", "Score", "Judge", "Attempts", "Created"],
+          onRow: function (i) { setSelected(rows[i].id); },
+          rows: rows.map(function (e) {
+            return ["#" + e.id, h(Badge, { text: e.status, status: e.status }), fmtNum(e.normalized_score), e.judge_model || "\u2014",
+                    fmtInt(e.attempts), fmtTime(e.created_at)];
+          }) }) : h("p", { className: "muted" }, "No evaluations yet.");
+      })),
+      selected ? h(Card, { title: "Trace of evaluation #" + selected }, renderAsync(trace, function (calls) {
+        return calls.length ? h(Table, { head: ["Attempt", "Outcome", "Latency", "Tokens in", "Tokens out", "Cost", "Error"],
+          rows: calls.map(function (c) {
+            return [c.attempt, h(Badge, { text: c.status, status: c.status }), fmtMs(c.latency_ms), fmtInt(c.prompt_tokens),
+                    fmtInt(c.completion_tokens), fmtCost(c.cost_usd), c.error || ""];
+          }) }) : h("p", { className: "muted" }, "No judge calls recorded for this evaluation.");
+      })) : null);
+  }
+
+  // ---------------------------------------------------------------- app shell
+  function App() {
+    var a = useState(!!token), authed = a[0], setAuthed = a[1];
+    var t = useState("overview"), tab = t[0], setTab = t[1];
+    unauthorizedHandler = function () { setToken(""); setAuthed(false); };
+    if (!authed) return h(Login, { onAuthed: function () { setAuthed(true); } });
+
+    var tabs = [["overview", "Overview"], ["quality", "Quality"], ["integrity", "Integrity"], ["evaluations", "Evaluations"]];
+    return h("div", null,
+      h("header", null,
+        h("h1", null, "EvalForge"),
+        h("nav", null, tabs.map(function (x) {
+          return h("button", { key: x[0], className: tab === x[0] ? "tab active" : "tab", onClick: function () { setTab(x[0]); } }, x[1]);
+        })),
+        h("button", { className: "tab", onClick: function () { setToken(""); setAuthed(false); } }, "Sign out")),
+      h("main", null, tab === "overview" ? h(Overview) : tab === "quality" ? h(Quality) : tab === "integrity" ? h(Integrity) : h(Evaluations)));
+  }
+
+  ReactDOM.createRoot(root).render(h(App));
+})();
+</script>
+</body>
+</html>
