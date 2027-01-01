@@ -1,5 +1,5 @@
-from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy import select
+from fastapi import APIRouter, Depends, HTTPException, Query
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app import audit
@@ -7,8 +7,8 @@ from app.calibration import calibrate
 from app.db import get_db
 from app.deps import WRITERS, current_user, get_owned, require_roles
 from app.judge.parsing import ScoreValidationError, normalized_score, validate_scores
-from app.models import HumanScore, Response, Rubric, User
-from app.schemas import CalibrationOut, HumanScoreCreate, HumanScoreOut
+from app.models import HumanScore, Response, Rubric, Task, User
+from app.schemas import CalibrationOut, HumanScoreCreate, HumanScoreOut, LabelQueueOut
 
 router = APIRouter(tags=["calibration"])
 
@@ -50,3 +50,34 @@ def add_human_score(
 def rubric_calibration(rubric_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
     rubric = get_owned(db, Rubric, rubric_id, user.org_id)
     return calibrate(db, rubric)
+
+
+@router.get("/rubrics/{rubric_id}/label-queue", response_model=LabelQueueOut)
+def label_queue(
+    rubric_id: int,
+    task_id: int | None = Query(None),
+    user: User = Depends(require_roles(*WRITERS)),
+    db: Session = Depends(get_db),
+):
+    """The next response this user has not scored yet, for blind labeling.
+
+    Deliberately shows no judge score, author type or author label: seeing them would bias the human label.
+    """
+    rubric = get_owned(db, Rubric, rubric_id, user.org_id)
+    base = select(Response).where(Response.org_id == user.org_id)
+    if task_id is not None:
+        get_owned(db, Task, task_id, user.org_id)
+        base = base.where(Response.task_id == task_id)
+    mine = select(HumanScore.response_id).where(
+        HumanScore.org_id == user.org_id, HumanScore.rubric_id == rubric.id, HumanScore.scorer_id == user.id
+    )
+    total = db.scalar(select(func.count()).select_from(base.subquery())) or 0
+    labeled = db.scalar(select(func.count()).select_from(base.where(Response.id.in_(mine)).subquery())) or 0
+    nxt = db.scalars(base.where(Response.id.not_in(mine)).order_by(Response.id).limit(1)).first()
+    item = None
+    if nxt is not None:
+        task = db.get(Task, nxt.task_id)
+        item = {"response_id": nxt.id, "task_id": task.id, "task_title": task.title, "task_prompt": task.prompt,
+                "content": nxt.content}
+    return {"rubric_id": rubric.id, "criteria": rubric.criteria, "progress": {"labeled": labeled, "total": total},
+            "item": item}

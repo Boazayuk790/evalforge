@@ -42,6 +42,8 @@
   .login { max-width:360px; margin:12vh auto; }
   .chart { width:100%; max-width:720px; height:auto; } .bar { fill:var(--accent); } .tick { fill:var(--muted); font-size:9px; }
   ul.plain { margin:6px 0 0; padding-left:18px; }
+  pre.answer { white-space:pre-wrap; background:var(--bg); border:1px solid var(--line); border-radius:8px; padding:10px; font:inherit; }
+  label.stat { display:block; } label.stat input { margin:6px 0 0; }
 </style>
 </head>
 <body>
@@ -93,6 +95,22 @@
           throw err;
         }
         return data;
+      });
+    });
+  }
+
+  function callText(path) {
+    var headers = {};
+    if (token) headers.Authorization = "Bearer " + token;
+    return fetch(path, { method: "GET", headers: headers }).then(function (res) {
+      return res.text().then(function (body) {
+        if (!res.ok) {
+          var err = new Error(res.statusText || "Request failed");
+          err.status = res.status;
+          if (res.status === 401) unauthorizedHandler();
+          throw err;
+        }
+        return body;
       });
     });
   }
@@ -265,7 +283,8 @@
     var rid = selected || (list.length ? list[0].id : null);
     var cal = useApi(rid ? "/rubrics/" + rid + "/calibration" : null);
     var rel = useApi(rid ? "/rubrics/" + rid + "/reliability" : null);
-    var drift = useApi(rid ? "/rubrics/" + rid + "/drift" : null);
+    var drift = useApi(rid ? "/rubrics/" + rid + "/drift?window=10" : null);
+    var bench = useApi(rid ? "/rubrics/" + rid + "/benchmark" : null);
 
     return h("div", null,
       h(Card, { title: "Rubric" }, renderAsync(rubrics, function () {
@@ -287,6 +306,29 @@
           h(Table, { head: ["Criterion", "MAE", "Kappa"],
             rows: names.map(function (k) { return [k, fmtNum(d.per_criterion_mae[k], 3), fmtNum(d.per_criterion_kappa[k], 3)]; }) }));
       })) : null,
+      rid ? h(Card, { title: "Benchmark: judge vs human labels (95% confidence intervals)" }, renderAsync(bench, function (d) {
+        var names = { mae: "MAE (lower is better)", bias: "Bias (+ = judge scores higher)", pearson: "Pearson", spearman: "Spearman",
+                      within_0_1: "Within \u00b10.1", weighted_kappa: "Weighted kappa" };
+        return h("div", null,
+          h("div", { className: "grid" },
+            h(Stat, { label: "Items", value: fmtInt(d.n_items) }),
+            h(Stat, { label: "Human scorers", value: fmtInt(d.n_scorers) }),
+            h(Stat, { label: "Human agreement (alpha)", value: fmtNum(d.human_alpha, 3) }),
+            h(Stat, { label: "Judge model", value: d.judge_models.length ? d.judge_models.join(", ") : "\u2014" })),
+          d.n_items ? h(Table, { head: ["Metric", "Estimate", "95% CI"],
+            rows: Object.keys(names).map(function (k) {
+              var m = d.metrics[k];
+              return [names[k], fmtNum(m.estimate, 3), m.ci_low === null ? "n/a" : fmtNum(m.ci_low, 3) + " to " + fmtNum(m.ci_high, 3)];
+            }) }) : null,
+          d.bands.length ? h(Table, { head: ["Human score band", "Items", "MAE", "Bias"],
+            rows: d.bands.map(function (b) { return [b.band, fmtInt(b.n), fmtNum(b.mae, 3), fmtNum(b.bias, 3)]; }) }) : null,
+          d.worst_cases.length ? h(Table, { head: ["Response", "Human", "Judge", "Difference", "Excerpt"],
+            rows: d.worst_cases.map(function (w) {
+              return ["#" + w.response_id, fmtNum(w.human, 2), fmtNum(w.judge, 2), (w.diff > 0 ? "+" : "") + fmtNum(w.diff, 2), w.excerpt];
+            }) }) : null,
+          h("ul", { className: "plain" }, d.caveats.map(function (c, i) { return h("li", { key: i, className: "muted" }, c); })),
+          h(MarkdownReport, { key: rid, rubricId: rid }));  // keyed so one rubric's report never shows under another
+      })) : null,
       rid ? h(Card, { title: "Scorer reliability" }, renderAsync(rel, function (d) {
         return h("div", null,
           h("div", { className: "grid" },
@@ -301,7 +343,7 @@
             }) }) : null,
           d.note ? h("p", { className: "muted" }, d.note) : null);
       })) : null,
-      rid ? h(Card, { title: "Judge drift" }, renderAsync(drift, function (d) {
+      rid ? h(Card, { title: "Judge drift (latest 10 evaluations vs earlier)" }, renderAsync(drift, function (d) {
         return h("div", null,
           h("div", { className: "badges" }, h(Badge, { text: d.status, status: d.status }),
             d.judge_model_changed ? h(Badge, { text: "judge model changed", status: "drift" }) : null),
@@ -312,6 +354,80 @@
             h(Stat, { label: "Effect size", value: fmtNum(d.effect_size, 1) }),
             h(Stat, { label: "Recent failure rate", value: fmtPct(d.recent_failure_rate) })),
           d.alerts.length ? h("ul", { className: "plain" }, d.alerts.map(function (a, i) { return h("li", { key: i, className: "err" }, a); })) : null);
+      })) : null);
+  }
+
+  function MarkdownReport(props) {
+    var s = useState(null), text = s[0], setText = s[1];
+    var e = useState(null), error = e[0], setError = e[1];
+    function load() {
+      setError(null);
+      callText("/rubrics/" + props.rubricId + "/benchmark.md").then(setText).catch(function (err) { setError(err.message); });
+    }
+    return h("div", { style: { marginTop: "12px" } },
+      h("button", { type: "button", className: "primary", onClick: load }, "Show markdown report"),
+      error ? h("p", { className: "err" }, error) : null,
+      text ? h("div", null, h("p", { className: "muted" }, "Copy this into BENCHMARK.md in your repository."), h("pre", { className: "answer" }, text)) : null);
+  }
+
+  // ---------------------------------------------------------------- blind labeling
+  function LabelForm(props) {
+    var q = props.queue, item = q.item;
+    var s = useState({}), scores = s[0], setScores = s[1];
+    var e = useState(null), error = e[0], setError = e[1];
+    var b = useState(false), busy = b[0], setBusy = b[1];
+
+    function setField(name) {
+      return function (ev) { var next = Object.assign({}, scores); next[name] = ev.target.value; setScores(next); };
+    }
+    function submit(ev) {
+      ev.preventDefault();
+      var items = [];
+      for (var i = 0; i < q.criteria.length; i++) {
+        var c = q.criteria[i], raw = scores[c.name];
+        var n = (raw === undefined || raw === "") ? NaN : Number(raw);
+        if (isNaN(n) || n < 0 || n > c.max_score) { setError("Enter a score from 0 to " + c.max_score + " for " + c.name); return; }
+        items.push({ name: c.name, score: n });
+      }
+      setBusy(true); setError(null);
+      call("/responses/" + item.response_id + "/human-scores", { method: "POST", body: { rubric_id: props.rubricId, scores: items } })
+        .then(function () { props.onDone(); })
+        .catch(function (err) { setError(err.message); setBusy(false); });
+    }
+    return h("form", { onSubmit: submit },
+      h("h3", null, item.task_title),
+      h("p", { className: "muted" }, item.task_prompt),
+      h("pre", { className: "answer" }, item.content),
+      h("div", { className: "grid" }, q.criteria.map(function (c) {
+        return h("label", { key: c.name, className: "stat" },
+          h("div", { className: "label" }, c.name + " (0 to " + c.max_score + ")"),
+          c.description ? h("div", { className: "hint" }, c.description) : null,
+          h("input", { type: "number", min: 0, max: c.max_score, step: "any", value: scores[c.name] === undefined ? "" : scores[c.name], onChange: setField(c.name) }));
+      })),
+      error ? h("p", { className: "err" }, error) : null,
+      h("button", { type: "submit", className: "primary", disabled: busy }, busy ? "Saving\u2026" : "Save and next"));
+  }
+
+  function Label() {
+    var rubrics = useApi("/rubrics");
+    var sel = useState(null), selected = sel[0], setSelected = sel[1];
+    var bumped = useState(0), bump = bumped[0], setBump = bumped[1];
+    var list = rubrics.data || [];
+    var rid = selected || (list.length ? list[0].id : null);
+    var queue = useApi(rid ? "/rubrics/" + rid + "/label-queue?r=" + bump : null);
+
+    return h("div", null,
+      h(Card, { title: "Blind labeling" },
+        h("p", { className: "muted" }, "You see the answer only: no author and no judge score, so neither can bias your label."),
+        renderAsync(rubrics, function () {
+          return list.length ? picker(list, rid, function (r) { return r.name + " (#" + r.id + ")"; }, setSelected)
+                             : h("p", { className: "muted" }, "No rubrics yet. Create one with POST /rubrics.");
+        })),
+      rid ? h(Card, { title: "Label the next answer" }, renderAsync(queue, function (q) {
+        return h("div", null,
+          h("p", { className: "muted" }, "Labeled " + q.progress.labeled + " of " + q.progress.total),
+          q.item ? h(LabelForm, { key: q.item.response_id, rubricId: rid, queue: q, onDone: function () { setBump(bump + 1); } })
+                 : h("p", null, "All done: you have labeled every answer in this queue."));
       })) : null);
   }
 
@@ -391,7 +507,7 @@
     unauthorizedHandler = function () { setToken(""); setAuthed(false); };
     if (!authed) return h(Login, { onAuthed: function () { setAuthed(true); } });
 
-    var tabs = [["overview", "Overview"], ["quality", "Quality"], ["integrity", "Integrity"], ["evaluations", "Evaluations"]];
+    var tabs = [["overview", "Overview"], ["quality", "Quality"], ["label", "Label"], ["integrity", "Integrity"], ["evaluations", "Evaluations"]];
     return h("div", null,
       h("header", null,
         h("h1", null, "EvalForge"),
@@ -399,7 +515,7 @@
           return h("button", { key: x[0], className: tab === x[0] ? "tab active" : "tab", onClick: function () { setTab(x[0]); } }, x[1]);
         })),
         h("button", { className: "tab", onClick: function () { setToken(""); setAuthed(false); } }, "Sign out")),
-      h("main", null, tab === "overview" ? h(Overview) : tab === "quality" ? h(Quality) : tab === "integrity" ? h(Integrity) : h(Evaluations)));
+      h("main", null, tab === "overview" ? h(Overview) : tab === "quality" ? h(Quality) : tab === "label" ? h(Label) : tab === "integrity" ? h(Integrity) : h(Evaluations)));
   }
 
   ReactDOM.createRoot(root).render(h(App));

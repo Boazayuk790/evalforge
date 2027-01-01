@@ -334,3 +334,65 @@ class DashboardSummaryOut(BaseModel):
     code_runs_by_status: dict[str, int]
     mean_normalized_score: float | None
     recent_evaluations: list[RecentEvaluation]
+
+
+class MetricCI(BaseModel):
+    estimate: float | None
+    ci_low: float | None
+    ci_high: float | None
+
+
+class BandOut(BaseModel):
+    band: str
+    n: int
+    mae: float | None
+    bias: float | None
+
+
+class WorstCase(BaseModel):
+    response_id: int
+    human: float
+    judge: float
+    diff: float
+    excerpt: str
+
+
+class BenchmarkOut(BaseModel):
+    rubric_id: int
+    rubric_name: str
+    generated_at: str
+    n_items: int
+    n_scorers: int
+    judge_models: list[str]
+    human_alpha: float | None
+    metrics: dict[str, MetricCI]
+    bands: list[BandOut]
+    worst_cases: list[WorstCase]
+    caveats: list[str]
+    method: str
+
+
+class LabelCriterion(BaseModel):
+    name: str
+    description: str = ""
+    max_score: int
+
+
+class LabelItem(BaseModel):
+    response_id: int
+    task_id: int
+    task_title: str
+    task_prompt: str
+    content: str
+
+
+class LabelProgress(BaseModel):
+    labeled: int
+    total: int
+
+
+class LabelQueueOut(BaseModel):
+    rubric_id: int
+    criteria: list[LabelCriterion]
+    progress: LabelProgress
+    item: LabelItem | None

@@ -3,6 +3,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app import audit
+from app.config import settings
 from app.db import get_db
 from app.deps import current_user, require_roles
 from app.models import Organization, User
@@ -18,6 +19,8 @@ def _email_taken(db: Session, email: str) -> bool:
 
 @router.post("/auth/register", response_model=TokenOut, status_code=201)
 def register(body: RegisterIn, db: Session = Depends(get_db)):
+    if not settings.allow_registration:
+        raise HTTPException(403, "Registration is disabled on this deployment")
     email = body.email.lower()
     if _email_taken(db, email):
         raise HTTPException(409, "Email already registered")

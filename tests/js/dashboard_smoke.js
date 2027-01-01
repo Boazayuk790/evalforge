@@ -34,11 +34,11 @@ const React = { createElement, useState, useEffect };
 
 function expand(node, base, nodes) {
   if (node === null || node === undefined || typeof node === "boolean") return "";
-  if (Array.isArray(node)) return node.map((n, i) => expand(n, base + "[" + i + "]", nodes)).join(" ");
+  if (Array.isArray(node)) return node.map((n, i) => expand(n, base + (n && n.props && n.props.key !== undefined ? "{" + n.props.key + "}" : "[" + i + "]"), nodes)).join(" ");
   if (typeof node === "string" || typeof node === "number") return String(node);
   if (typeof node.type === "function") {
     const saved = [path, hookIndex];
-    path = base + "/" + node.type.name; hookIndex = 0;
+    path = base + "/" + node.type.name + (node.props.key !== undefined ? "#" + node.props.key : ""); hookIndex = 0;
     const mine = path;
     seen.add(mine);
     const out = node.type(node.props);
@@ -86,6 +86,7 @@ async function settle() {
 
 // ------------------------------------------------------------------ mocked browser + API
 let unauthorized = false;
+let labelStep = 0;
 const session = new Map();
 const calls = [];
 const fixtures = {
@@ -104,8 +105,22 @@ const fixtures = {
   "/rubrics/1/reliability": { rubric_id: 1, n_scorers: 3, n_multi_scored: 6, alpha: -0.237, alpha_label: "unreliable", alpha_per_criterion: { Accuracy: -0.2 },
     scorers: [{ scorer_id: 7, n_items: 6, mae_vs_consensus: 0.433, bias_vs_consensus: 0.1, flagged: true, reason: "x" },
               { scorer_id: 8, n_items: 6, mae_vs_consensus: 0.033, bias_vs_consensus: 0, flagged: false, reason: null }], note: null },
-  "/rubrics/1/drift": { rubric_id: 1, window: 30, status: "drift", baseline_n: 30, recent_n: 10, mean_baseline: 0.5, mean_recent: 0.8, shift: 0.3, effect_size: 6,
+  "/rubrics/1/drift?window=10": { rubric_id: 1, window: 30, status: "drift", baseline_n: 30, recent_n: 10, mean_baseline: 0.5, mean_recent: 0.8, shift: 0.3, effect_size: 6,
     z: 18.9, score_drift: true, judge_model_changed: true, baseline_failure_rate: 0, recent_failure_rate: 0.5, alerts: ["Judge scores are 0.30 higher than its historical average"] },
+  "/rubrics/1/benchmark": { rubric_id: 1, rubric_name: "Quality", generated_at: "2026-12-31", n_items: 37, n_scorers: 4,
+    judge_models: ["demo-judge (synthetic)"], human_alpha: 0.821,
+    metrics: { mae: { estimate: 0.1355, ci_low: 0.0989, ci_high: 0.1702 }, bias: { estimate: 0.1154, ci_low: 0.0698, ci_high: 0.155 },
+               pearson: { estimate: 0.8419, ci_low: 0.7492, ci_high: 0.9173 }, spearman: { estimate: 0.8013, ci_low: 0.6455, ci_high: 0.8956 },
+               within_0_1: { estimate: 0.5676, ci_low: 0.4324, ci_high: 0.7297 }, weighted_kappa: { estimate: 0.7452, ci_low: 0.6091, ci_high: 0.8515 } },
+    bands: [{ band: "low (human < 0.4)", n: 11, mae: 0.1492, bias: 0.1242 }],
+    worst_cases: [{ response_id: 41, human: 0.3, judge: 0.9, diff: 0.6, excerpt: "DNS maps names to addresses" }],
+    caveats: ["n=37 is below the 100+ items recommended for a benchmark; treat the intervals as rough."], method: "m" },
+  "/rubrics/2/benchmark": { rubric_id: 2, rubric_name: "Code", generated_at: "2026-12-31", n_items: 0, n_scorers: 0, judge_models: [], human_alpha: null,
+    metrics: { mae: { estimate: null, ci_low: null, ci_high: null }, bias: { estimate: null, ci_low: null, ci_high: null },
+               pearson: { estimate: null, ci_low: null, ci_high: null }, spearman: { estimate: null, ci_low: null, ci_high: null },
+               within_0_1: { estimate: null, ci_low: null, ci_high: null }, weighted_kappa: { estimate: null, ci_low: null, ci_high: null } },
+    bands: [], worst_cases: [], caveats: ["No items have both a human score and a finished judge evaluation yet."], method: "m" },
+  "/rubrics/1/benchmark.md": "# Judge benchmark: Quality\n\n| Metric | Estimate | 95% CI |",
   "/tasks": [{ id: 1, title: "Explain DNS", prompt: "p", task_type: "text" }, { id: 2, title: "Sum", prompt: "p", task_type: "code" }],
   "/tasks/1/integrity": { task_id: 1, kind: "text", n_responses: 5, truncated: false, threshold: 0.8,
     duplicate_pairs: [{ response_a: 1, response_b: 2, similarity: 0.9545, exact: false, author_a: "human:alice", author_b: "human:bob" }],
@@ -119,7 +134,8 @@ const fixtures = {
 };
 async function fetchMock(url, opts) {
   calls.push({ url, method: (opts && opts.method) || "GET", auth: opts && opts.headers && opts.headers.Authorization, body: opts && opts.body });
-  const reply = (status, data) => ({ ok: status < 400, status, statusText: String(status), json: async () => data });
+  const reply = (status, data) => ({ ok: status < 400, status, statusText: String(status), json: async () => data,
+    text: async () => (typeof data === "string" ? data : JSON.stringify(data)) });
   if (url === "/auth/login") {
     const body = JSON.parse(opts.body);
     return body.password === "correct-horse-battery" ? reply(200, { access_token: "tok123", token_type: "bearer" })
@@ -128,6 +144,13 @@ async function fetchMock(url, opts) {
   if (url === "/auth/register") return reply(422, { detail: [{ msg: "String should have at least 10 characters" }] });
   if (unauthorized) return reply(401, { detail: "Invalid or expired token" });
   if (!(opts && opts.headers && opts.headers.Authorization === "Bearer tok123")) return reply(401, { detail: "Not authenticated" });
+  if (url.startsWith("/rubrics/1/label-queue")) {
+    const criteria = [{ name: "Accuracy", description: "Is it correct?", max_score: 10 }, { name: "Clarity", description: "", max_score: 5 }];
+    const items = [{ response_id: 101, task_id: 1, task_title: "Explain DNS", task_prompt: "Explain how DNS works.", content: "DNS maps names to IPs." },
+                   { response_id: 102, task_id: 1, task_title: "Explain DNS", task_prompt: "Explain how DNS works.", content: "Second answer about resolvers." }];
+    return reply(200, { rubric_id: 1, criteria, progress: { labeled: labelStep, total: 3 }, item: items[labelStep] || null });
+  }
+  if (url.startsWith("/responses/") && url.endsWith("/human-scores")) { labelStep += 1; return reply(201, { id: labelStep }); }
   if (url in fixtures) return reply(200, fixtures[url]);
   return reply(404, { detail: "no fixture for " + url });
 }
@@ -178,9 +201,38 @@ async function type(inputType, value) {
   // quality tab
   await click("Quality");
   expect(last.text, "Calibration", "Paired responses", "0.067", "0.946", "Accuracy", "Scorer reliability", "unreliable", "-0.237", "flagged", "Judge drift", "drift", "judge model changed", "Judge scores are 0.30 higher");
+  expect(last.text, "Benchmark: judge vs human labels", "demo-judge (synthetic)", "0.821", "0.136", "0.099 to 0.170", "low (human < 0.4)", "#41", "+0.60", "below the 100+ items");
+  expectNot(last.text, "Copy this into BENCHMARK.md");
+  await click("Show markdown report");
+  expect(last.text, "Copy this into BENCHMARK.md", "# Judge benchmark: Quality");
+  if (!calls.some((c) => c.url === "/rubrics/1/drift?window=10")) fail("drift should compare the latest 10 evaluations");
   find("select").props.onChange({ target: { value: "2" } }); await settle();
-  expect(last.text, "No overlap yet");
-  expectNot(last.text, "0.946");
+  expect(last.text, "No overlap yet", "No items have both a human score");
+  expectNot(last.text, "0.946", "Copy this into BENCHMARK.md");
+
+  // blind labeling: validation, two successful labels, then an empty queue
+  await click("Label");
+  expect(last.text, "Blind labeling", "no author and no judge score", "Labeled 0 of 3", "Explain DNS", "DNS maps names to IPs.", "Accuracy (0 to 10)", "Clarity (0 to 5)");
+  expectNot(last.text, "model-a", "demo-judge", "cohort");
+  find("form").props.onSubmit({ preventDefault() {} }); await settle();
+  expect(last.text, "Enter a score from 0 to 10 for Accuracy");
+  const numberInputs = () => last.nodes.filter((n) => n.type === "input" && n.props.type === "number");
+  if (numberInputs().length !== 2) fail("expected one number input per criterion");
+  numberInputs()[0].props.onChange({ target: { value: "11" } }); await settle();
+  find("form").props.onSubmit({ preventDefault() {} }); await settle();
+  expect(last.text, "Enter a score from 0 to 10 for Accuracy");
+  numberInputs()[0].props.onChange({ target: { value: "8" } }); await settle();
+  numberInputs()[1].props.onChange({ target: { value: "4" } }); await settle();
+  find("form").props.onSubmit({ preventDefault() {} }); await settle();
+  const posted = calls.find((c) => c.method === "POST" && c.url === "/responses/101/human-scores");
+  if (!posted || posted.body !== JSON.stringify({ rubric_id: 1, scores: [{ name: "Accuracy", score: 8 }, { name: "Clarity", score: 4 }] })) fail("label was not posted correctly: " + JSON.stringify(posted));
+  expect(last.text, "Labeled 1 of 3", "Second answer about resolvers.");
+  expectNot(last.text, "DNS maps names to IPs.", "Enter a score");
+  if (numberInputs().some((i) => i.props.value !== "")) fail("the score inputs must be empty for the next answer (stale scores would corrupt labels)");
+  numberInputs()[0].props.onChange({ target: { value: "6" } }); await settle();
+  numberInputs()[1].props.onChange({ target: { value: "2.5" } }); await settle();
+  find("form").props.onSubmit({ preventDefault() {} }); await settle();
+  expect(last.text, "Labeled 2 of 3", "All done");
 
   // integrity tab
   await click("Integrity");

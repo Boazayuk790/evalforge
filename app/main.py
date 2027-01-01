@@ -14,6 +14,15 @@ from app.routers import (
 async def lifespan(_: FastAPI):
     if settings.auto_create_tables:  # dev only; production uses Alembic migrations
         Base.metadata.create_all(engine)
+    if settings.seed_demo:
+        try:
+            from app.seed import seed_if_empty
+
+            seed_if_empty()
+        except Exception:  # a failed demo seed must never stop the API from starting
+            import logging
+
+            logging.getLogger("evalforge").exception("Demo seeding failed")
     yield
 
 
