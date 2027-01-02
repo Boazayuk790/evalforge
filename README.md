@@ -52,7 +52,7 @@ For the code sandbox run `docker pull python:3.12-slim` once and run the API on 
 pytest -q
 ```
 
-About 195 tests with no Docker or API key needed (the real-container tests skip unless Docker is running). The dashboard has a Node-based test that drives its UI code against a mocked API; it runs when Node.js is installed.
+205 tests, none needing an API key (8 of them run real Docker containers and skip when Docker is not running). The dashboard has a Node-based test that drives its UI code against a mocked API; it runs when Node.js is installed.
 The statistics are validated against published reference values (Krippendorff's worked example: alpha 0.743 nominal / 0.849 interval; the textbook Cohen's kappa example: 0.4).
 
 ## API overview
@@ -96,3 +96,4 @@ docs/           benchmark protocol, deployment, demo script, write-up template, 
 ## Documentation
 
 [Benchmark protocol](docs/BENCHMARK.md) | [Deployment](docs/DEPLOY.md) | [Demo video script](docs/DEMO_SCRIPT.md) | [Write-up template](docs/WRITEUP_TEMPLATE.md) | [Interview notes](docs/INTERVIEW_NOTES.md)
+
